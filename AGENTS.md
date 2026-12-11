@@ -14,6 +14,7 @@ This repository contains Python tools for analysing particle-radiation simulatio
 - `CRDS/`: CRDS simulation scripts. `CRDS/CRDSDose.py <folder>` does the same and also pools the LED NID modules with `totalNID` into `TotalNID_<run>.csv`.
 - `Carrington/`: Carrington-event spectra, shielding, dose, and SEE studies.
 - `SEE/`: single-event-effect cross sections, fits, and rate calculations.
+- `GPS SEE/`: restored June 2023 SEE rate estimate for the u-blox ZED-F9P GNSS receiver on the CHESS-1 orbit. A self-contained snapshot with its own LET reader and merger, kept with its known errors so that the 2023 results can be reproduced. Do not port it to the shared code, and do not use it for new analyses. See its `README.md`.
 - `Plotting/`: reusable plotting and comparison scripts.
 - `Calibration/`, `SolarCells/`, and other study folders: domain-specific analyses.
 
