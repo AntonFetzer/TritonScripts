@@ -1,164 +1,61 @@
-# Uppsala proton-log analysis
+# Uppsala proton-log analysis: code
 
+Streaming parser and Slurm workflow for the IBA data-recorder logs of the Skandion clinic from 27 and 28 June 2025. The code turns 14.4 GiB of recorder CSVs into delivered protons, fluence histories and beam maps for the RadEx and CRDS irradiations.
 
-Campaign inputs, caches, logs, and results remain under /scratch/work/fetzera1/Radiation Testing/2025-06 Proton/Uppsala Accelerator Logs/.
-The version-controlled package contains a streaming parser and Slurm workflow for the Skandion
-Kliniken IBA PBS data-recorder logs from 27–28 June 2025.
+This file describes the code and its method. The data, the results and the checks of the fluence chain are in the README of the data folder, `/scratch/work/fetzera1/Radiation Testing/2025-06 Proton/Uppsala Accelerator Logs/README.md`. Inputs, caches, logs and results stay there.
 
-The input logs are never modified. Parsing first creates charge-domain products,
-so calibration and plotting can be repeated without rescanning the 14.4 GiB of
-CSV input.
+## Modules
 
-## Campaign layout
-
-- `raw/`: immutable recorder CSVs.
-- `metadata/`: experiment log, conversion table, and file manifest.
-- `cache/parsed/`: regenerable per-record charge products.
-- `results/final/`: calibrated production results.
-- `results/exploratory/`: cadence and time-spatial studies.
-- `logs/slurm/`: retained scheduler logs.
+| File | Purpose |
+|---|---|
+| `uppsala_analysis.py` | Inventory, parsing of the records, calibration, reduction |
+| `radex_isocentre_outputs.py` | Beam maps of the RadEx irradiations at the isocentre and the fluence at each RadFET |
+| `crds_isocentre_outputs.py` | Estimated beam maps of the CRDS irradiations |
+| `pld_analysis.py` | Planned field from the facility's PLD file, and the facility's table of spot sizes (`SPOT_SIGMA_MM`) |
+| `register_fluence_maps.py` | Registration of the recorder maps to the planned field |
+| `scan_cadence_analysis.py`, `time_spatial_uniformity.py` | Exploratory studies |
+| `slurm/` | Batch scripts for parsing and reduction |
 
 ## Workflow
 
-1. Build `metadata/manifest.json` with `python3 -m UppsalaAcceleratorLogs.uppsala_analysis inventory` from the Python repository root.
-2. Optionally run a small parse pilot with the `--session-filter` and `--limit` options.
-3. Inspect charge conservation and delivered-versus-planned calibration checks.
-4. From the campaign root, submit `/scratch/work/fetzera1/Python/UppsalaAcceleratorLogs/slurm/production_array.sbatch` (four byte-balanced, multi-minute tasks).
-5. Submit `/scratch/work/fetzera1/Python/UppsalaAcceleratorLogs/slurm/production_reduce.sbatch` with an `afterok` dependency.
+Run the Python commands from the root of the Python repository.
 
-The facility file's extra values (`7.14E12` and `9.40E12`) equal the Experiment 1
-MU totals multiplied by the 65 MeV and 85 MeV `Protons per MU` rows. Accordingly,
-the campaign's nominal 64 MeV setting uses the facility's 65 MeV value
-(`5.71E7 protons/MU`) without interpolation; 85 MeV uses `6.97E7 protons/MU`.
+1. Build `metadata/manifest.json` with `python3 -m UppsalaAcceleratorLogs.uppsala_analysis inventory`.
+2. Optionally parse a small sample with `--session-filter` and `--limit`.
+3. Inspect the conservation of charge and the comparison of delivered and planned dose.
+4. From the data folder submit `slurm/production_array.sbatch` (four tasks of several minutes). Extra arguments go to the parser. For example, `--experiments exp_01,...,exp_09 --kind part --no-resume` parses only the RadEx records again.
+5. Submit `slurm/production_reduce.sbatch` with an `afterok` dependency.
+6. Make the isocentre products with `python3 -m UppsalaAcceleratorLogs.radex_isocentre_outputs --aggregates results/final/aggregates`. The default applies the facility's spot size. `--spot-model recorder` gives the superseded products for comparison, and `--output-root DIR` writes elsewhere.
+7. Make the CRDS maps with `python3 -m UppsalaAcceleratorLogs.crds_isocentre_outputs --aggregates results/final/aggregates`.
 
-Delivered MU is reconstructed independently for every `part` record from the
-logged incremental primary-monitor charge:
+The input logs are never modified. Parsing writes charge per record first, so calibration and plots can be repeated without reading the CSVs again.
 
-`MU = sum(DOSE_PRIM(C)) / (3.0E-9 C/MU * K_FACTOR)`.
+## Method
 
-The corresponding facility protons/MU value converts each record to protons
-before time-series and spatial aggregation. `TOTAL_CHARGE` from `map_specif`
-files is retained only as a QC field. It must not be summed as prescribed charge:
-canceled, partial, and restarted attempts each repeat the full nominal
-`TOTAL_CHARGE`, which would create a false apparent underdelivery.
+**Calibration.** The delivered monitor units of every `part` record follow from the charge of the primary monitor: `MU = sum(DOSE_PRIM(C)) / (3.0E-9 C/MU * K_FACTOR)`. `DOSE_PRIM(C)` is an increment and is summed directly. `K_FACTOR` is applied per record. The facility's protons per MU convert this to protons, 5.71E7 for the nominal 64 MeV setting (the facility used its value for 65 MeV) and 6.97E7 for 85 MeV.
 
-All normally completed irradiations agree with their prescribed MU within a
-fraction of a percent. `exp_09` is an intentionally early-canceled run; its
-10,000 MU entry was only an estimate, while the primary monitor recorded
-10,057.49 MU-equivalent.
+`TOTAL_CHARGE` of the `map_specif` files is a check only. Cancelled and restarted attempts each repeat the full nominal value, so a sum would suggest a dose that was never delivered. `tuning` records are reported separately and are negligible.
 
-One `exp_09` map-record part contains two complete numerical stream sections
-covering the same time interval, separated by cancellation metadata. These are
-two serializations of the same layer, not two delivered layers: the second is
-slightly more complete (74,868 rows) and has the same measured charge and scan
-trajectory. The parser therefore retains only the last numerical section of a
-map-record. This removes the former artificial factor-of-two rate at the end of
-`RadEx_Total` and reduces its delivered total from about 1.6679E13 to
-1.6556E13 protons. It does not change the preceding irradiations.
+**A repeated section.** One record of `exp_09` contains two complete serialisations of the same layer. The parser keeps the last numerical section of a record. Counting both would give 1.6679E13 protons for RadEx instead of 1.6556E13.
 
-## Principal outputs
+**Fluence history.** Mean incident fluence is the number of delivered protons divided by the requested area, 102.872 cm2 for RadEx (154.0 mm x 66.8 mm). Spot widths and maps do not enter. For CRDS the area changes with the irradiation, 28.08 cm2 for `exp_10` to `exp_12` and 51.8 cm2 for `exp_13`.
 
-- fluence_vs_time_1s.csv: one-second charge and delivered-particle series.
-- fluence_vs_time_1s_RadEx_area.csv and fluence_vs_time_RadEx_area.png:
-  mean incident fluence across the specified RadEx surface.
-- fluence_vs_time_1s_CRDS_area.csv and fluence_vs_time_CRDS_area.png:
-  mean incident fluence across the requested CRDS target area, selected per irradiation.
-- calibration_qc.csv: per-irradiation calibration and consistency metrics.
-- reduction_report.json: assumptions, completeness, and warnings.
-- dose_prim_vs_sec.png and dose_prim_vs_sec_1s.csv: independent primary and
-  secondary dose-monitor comparison.
-- aggregates/RadEx_64MeV, aggregates/Radex_85MeV, and aggregates/RadEx_Total:
-  summaries and time series for the RadEx irradiations.
-- aggregates/CRDS_5.2x5.4cm, aggregates/CRDS_7.0x7.4cm, and aggregates/CRDS_Total:
-  summaries and time series for the CRDS irradiations, separated by target size and combined.
-- The RadEx aggregates also hold `heatmap_positions.npz` (unblurred spot positions, 1 mm,
-  with 0.05 mm one-dimensional projections) and, from `radex_isocentre_outputs.py`, the
-  isocentre products: `heatmap_isocentre.npz`, `radfet_location_fluence.{csv,md}`,
-  `isocentre_summary.json`, `fluence_isocentre.png`, `row_profiles_spot_models.png` (the
-  field along the two RadFET rows, facility sigma against the superseded recorder blur) and,
-  in `RadEx_Total`, `spot_lattice_64_vs_85.png` with `spot_lattice_summary.json` (the
-  delivered spot lattice of each energy, span, pitch, centre and implied scale).
+**Maps.** The recorder sits in the nozzle. `parse_record` writes two maps on a 1 mm grid of the chamber plane: `heatmap_charge_c` with the recorder's spot width, a diagnostic, and `heatmap_positions_c` with the spot positions alone.
 
-Recorder-plane heatmaps are retained as diagnostics. They are not DUT-plane
-fluence maps and are not used for the RadEx surface-fluence estimate.
+- *Registration.* The 85 MeV map was fitted to the planned field with independent scales and offsets in X and Y by maximising the correlation in a window of +-110 x +-65 mm. The scales, 1.4806 and 1.3288, are geometric and hold at both energies. An absolute fluence map must be multiplied by the inverse Jacobian, 0.508263.
+- *Isocentre products of RadEx.* `transform_positions_to_isocentre` carries the protons of each chamber pixel to the isocentre and conserves the charge. `gaussian_blur_mm` then applies the spot size at the isocentre, 6.68 mm at 64 MeV and 5.40 mm at 85 MeV, interpolated from the facility's table. The fluence at the RadFETs is sampled bilinearly at the nominal positions.
+- *Isocentre products of CRDS.* They still use the chamber map with the recorder's spot width and transfer the 85 MeV registration to the 64 MeV fields. The width comes out about 1.5 times too large, so the edges of these maps are too soft. Better ones need the CRDS records parsed again.
 
-## RadEx surface-fluence estimate
+## Outputs
 
-Only the RadEx irradiations are considered. The facility was explicitly asked
-to irradiate the complete 154.0 mm by 66.8 mm instrument surface and assured
-fluence uniformity within 5% across that surface. Its area is 102.872 cm2.
-
-For every irradiation and time bin, mean incident surface fluence is calculated
-as monitor-derived delivered protons divided by 102.872 cm2. The exp_12/exp_13
-field-size fit and all inferred X/Y magnification factors have been removed.
-Logged pencil-beam widths are not used in this estimate.
-
-This is a mean incident fluence over the RadEx surface. The facility assurance
-implies local values should be within approximately +/-5% of that mean, subject
-to the precise facility definition of uniformity. Transport, scattering, and
-energy deposition between the monitor reference and the dosimeters are handled
-separately by the Geant4 model.
-
-The diagnostic spatial heatmaps retain a configurable Gaussian spot-width
-interpretation, but they do not establish DUT-plane coordinates or fluence.
-
-## CRDS target-fluence estimate
-
-Experiments exp_10 through exp_13 are the CRDS irradiations, all at the nominal
-64 MeV setting. The requested target area was 5.2 cm by 5.4 cm (28.08 cm2) for
-exp_10 through exp_12 and 7.0 cm by 7.4 cm (51.8 cm2) for exp_13.
-
-For every irradiation and one-second time bin, mean incident CRDS target fluence
-is the monitor-derived delivered proton count divided by that irradiation's
-requested target area. The cumulative CRDS series sums these per-irradiation
-fluences; its denominator therefore changes at exp_13. Recorder-plane profile
-fits are not used as area estimates.
-
-## Calibration assumptions and QC
-
-- `DOSE_PRIM(C)` is an incremental charge sample and is summed directly; the
-  250 microsecond acquisition period is not applied again.
-- `DOSE_SEC(C)` is retained as an independent monitor cross-check. Across all
-  13 documented irradiations, its integrated charge is 1.6181% higher than
-  `DOSE_PRIM`. For active one-second bins the median difference is +1.6060%,
-  with a 5th--95th percentile range of +1.4308% to +1.7966%. The stable,
-  positive offset is consistent with a relative monitor calibration/gain
-  difference; fluence calibration remains based on the facility-specified
-  primary monitor.
-- `K_FACTOR` is applied per record, so changes such as the exp_13 setting are
-  preserved.
-- `part` records contribute to delivered MU and fluence. `tuning` records are
-  reported separately and are negligible for these documented irradiations.
-- All 367 discovered `map_record` files were parsed (29,241,769 retained acquisition
-  rows, zero numerical parse errors). The single orphan specification is an
-  undocumented tuning file from 27 June and has no associated record.
-
-## Estimated CRDS isocentre maps
-
-The three CRDS directories under results/final/aggregates now contain
-fluence_isocentre.png, heatmap_isocentre.npz (fluence_protons_cm2 and coordinate
-edges in mm), and isocentre_summary.json. Reproduce from the Python repository:
-
-    python3 -m UppsalaAcceleratorLogs.crds_isocentre_outputs --aggregates "/scratch/work/fetzera1/Radiation Testing/2025-06 Proton/Uppsala Accelerator Logs/results/final/aggregates"
-
-This uses the existing load_heatmap and registered_full_grid functions, with
-the RadEx PLD-derived scales 1.4806483611 in X and 1.3288011066 in Y and inverse
-area Jacobian 0.5082625238. Transfer of this 85 MeV calibration to the nominal
-64 MeV CRDS fields is an assumption, not an independently validated CRDS fit.
-The documented scale method sensitivities are approximately +/-0.02 in X and
-+/-0.03 in Y; these are not confidence intervals.
-
-Each target-size aggregate is independently centred using its fluence-weighted
-chamber centroid. CRDS_Total sums those transformed maps on a common grid.
-This assumes the two fields share a centred isocentre; actual DUT alignment
-and rotation are unknown. The rectangles show requested target areas, not
-measured instrument outlines. No channel fluences are inferred. Existing
-chamber spot-width modelling is retained.
-
-Integrated mapped protons are conserved to within 0.0013% in this run:
-5.70403273e12 for CRDS_5.2x5.4cm, 2.85278463e12 for CRDS_7.0x7.4cm,
-and 8.55681736e12 for CRDS_Total. This checks conservation of the input spatial
-maps, not recovery of monitor charge that was absent from those maps; the
-original spatialized-to-delivered ratios are retained in the summaries.
-The total input map also passes a component-sum check. Raw measurements,
-original heatmaps, and canonical area-normalized time series are unchanged.
+| File | Content |
+|---|---|
+| `fluence_vs_time_1s.csv` | Charge and delivered protons per second |
+| `fluence_vs_time_1s_RadEx_area.csv`, `..._CRDS_area.csv` | Mean fluence over the requested area |
+| `calibration_qc.csv`, `reduction_report.json` | Calibration per irradiation, assumptions, completeness, warnings |
+| `dose_prim_vs_sec_1s.csv` | Primary against secondary monitor |
+| `heatmap_positions.npz` | Spot positions without width, with 0.05 mm projections. RadEx only |
+| `heatmap_isocentre.npz`, `isocentre_summary.json` | Map at the isocentre, with the transform and the conservation checks |
+| `radfet_location_fluence.{csv,md}` | Fluence at each RadFET |
+| `row_profiles_spot_models.png`, `spot_lattice_64_vs_85.png` | Field along the two RadFET rows, spot lattice of the two energies |
+| `heatmap.npz`, `fluence.png` | Recorder-plane maps, diagnostic only |
