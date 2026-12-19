@@ -66,6 +66,9 @@ class TestFoldResponse(unittest.TestCase):
         self.assertAlmostEqual(folded['total'], 99.0)
         self.assertAlmostEqual(folded['inRange'], 99.0)
         self.assertAlmostEqual(folded['above'], 1.0)
+        # Split by primary energy, the same transparent response gives the same bins and total.
+        np.testing.assert_allclose(folded['byPrimary']['value'], [90.0, 9.0])
+        self.assertAlmostEqual(folded['byPrimary']['value'].sum(), folded['total'])
 
 
 if __name__ == "__main__":

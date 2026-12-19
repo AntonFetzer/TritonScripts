@@ -61,6 +61,9 @@ def foldResponse(histogram2D, energy, integral, emin=None, emax=None):
         'value', 'error', 'entries'), 'total' and 'totalError' (sum over the tallied energy, errors
         of different bins combined in quadrature), and the spectrum fluence 'inRange' between emin
         and emax, 'below' emin and 'above' emax. Only 'inRange' is folded.
+        'byPrimary' is the same tally split by primary energy instead: a 1D histogram over the
+        primary bins ('lower', 'upper', 'mean', 'value', 'error', 'entries') of the tallied fluence
+        caused by the spectrum's primaries in each bin; its values also add up to 'total'.
     """
     xl, xu = histogram2D['xlower'], histogram2D['xupper']
     emin = xl[0] if emin is None else emin
@@ -81,6 +84,13 @@ def foldResponse(histogram2D, energy, integral, emin=None, emax=None):
         if not np.all(np.isfinite(array)):
             raise ValueError(f"foldResponse: non-finite {name} after folding")
 
+    byPrimary = {
+        'lower': xl.copy(), 'upper': xu.copy(), 'mean': np.sqrt(xl * xu),
+        'value': weight * histogram2D['value'].sum(axis=1),
+        'error': weight * np.sqrt((histogram2D['error'] ** 2).sum(axis=1)),
+        'entries': np.where(weight > 0, histogram2D['entries'].sum(axis=1), 0),
+    }
+
     lower, upper = histogram2D['ylower'], histogram2D['yupper']
     first = integralAbove(energy, integral, energy[0])[0]
     return {
@@ -90,4 +100,5 @@ def foldResponse(histogram2D, energy, integral, emin=None, emax=None):
         'inRange': float(phi.sum()),
         'below': float(first - integralAbove(energy, integral, emin)[0]) if energy[0] < emin else 0.0,
         'above': float(integralAbove(energy, integral, emax)[0]),
+        'byPrimary': byPrimary,
     }
