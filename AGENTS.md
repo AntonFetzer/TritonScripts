@@ -51,6 +51,10 @@ python3 GenerateInterfaceIndex.py --write
   - `scaleSpectrum(...)` -- Scale a discrete spectrum's energies and stretch them about a reference.
   - `nnls(...)` -- Non-negative least squares, min ||A x - b|| with x >= 0 (Lawson-Hanson).
   - `fitSpectrumWeights(...)` -- Free non-negative spectrum on the kernel energies: measured ~ kernel^T w.
+- `Dependencies.FoldResponse` -- Fold a response matrix from a log-flat GRAS run with an integral particle spectrum.
+  - `integralAbove(...)` -- Integral spectrum I(>e) at the energies e.
+  - `logFlatShares(...)` -- Fraction of the source fluence of a log-flat source between emin and emax in each primary bin.
+  - `foldResponse(...)` -- Fold a 2D histogram (x: primary energy, y: tallied energy) of a log-flat run with a spectrum.
 - `Dependencies.HistogramPlots` -- Draw the repository's standard histogram dictionaries.
   - `checkHistogram(...)` -- Validate a histogram dictionary before drawing it.
   - `nonZeroRange(...)` -- Energy range spanned by the bins with a non-zero value, over several histograms.
@@ -89,6 +93,8 @@ python3 GenerateInterfaceIndex.py --write
   - `totalDoseHistograms(...)` -- Merges the GRAS dose and primary-energy histograms from the csv files of
 - `Dependencies.TotalFluenceHistograms`
   - `totalFluenceHistos(...)` -- Accumulates and processes GRAS Fluence Histograms from multiple paralel GRAS Result files.
+- `Dependencies.TotalFluenceHistos2D` -- Pool the 2D GRAS histograms (for example fluence versus primary kinetic energy) of the parallel jobs of one run.
+  - `totalFluenceHistos2D(...)` -- Merge the 2D histograms of all complete GRAS csv files in a result folder.
 - `Dependencies.TotalLETHistos`
   - `totalLETHistos(...)` -- Merges GRAS LET histograms from the csv files of identical runs.
 - `Dependencies.TotalNID` -- Pool GRAS non-ionising dose across a result directory.
@@ -106,6 +112,8 @@ python3 GenerateInterfaceIndex.py --write
   - `readDoseHistos(...)` -- Read the dose histograms from a .csv file and store them in a dictionary
 - `Read.ReadFluenceHistos`
   - `readFluenceHistos(...)` -- Read fluence histograms from a .csv file and return two histogram dicts
+- `Read.ReadFluenceHistos2D` -- Read the 2D histograms of a GRAS result file, such as the fluence versus primary kinetic energy.
+  - `readFluenceHistos2D(...)` -- Read every 'GRAS HISTOGRAM 2D' block of a GRAS csv file.
 - `Read.ReadGPSMacro`
   - `readGPSMacro(...)`
 - `Read.ReadGPSSources` -- Read the mono-energetic components of a multi-source GPS macro.
