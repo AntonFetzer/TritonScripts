@@ -175,6 +175,7 @@ python3 GenerateInterfaceIndex.py --write
   - `plotScans(...)` -- Draw one panel per scan, annotated with the metrics of its curve type.
   - `analyseScanFile(...)` -- Analyse every scan in one .mcc file and write its points, metrics and plot.
   - `main(...)`
+- `Plotting.PlotFluenceResponse` -- Plot the response of a log-flat GRAS fluence run: what reaches the tally per unit incident fluence.
 - `Plotting.TilePlots` -- Per-tally diagnostic plots of a pooled GRAS dose result.
   - `plotDose(...)` -- Dose per tally with error bars, logarithmic axis, line at 1 kRad.
   - `plotRelativeError(...)` -- Relative error per tally in percent, on a linear axis starting at zero.
